@@ -1,0 +1,599 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>RAG 问答系统</title>
+  <script src="https://unpkg.com/vue@3.4.21/dist/vue.global.prod.js"></script>
+  <script src="https://unpkg.com/markdown-it@15.0.0/dist/markdown-it.min.js"></script>
+  <script src="https://unpkg.com/highlight.js@11.9.0/lib/common.min.js"></script>
+  <link rel="stylesheet" href="https://unpkg.com/highlight.js@11.9.0/styles/github-dark.min.css">
+  <style>
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+    html, body { height: 100%; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif; }
+    
+    .app { display: flex; height: 100vh; overflow: hidden; }
+    
+    /* Sidebar */
+    .sidebar {
+      width: 260px;
+      background: #1a1a2e;
+      color: #e0e0e0;
+      display: flex;
+      flex-direction: column;
+      flex-shrink: 0;
+    }
+    .sidebar-header { padding: 20px 16px; border-bottom: 1px solid rgba(255,255,255,0.1); }
+    .logo { display: flex; align-items: center; gap: 10px; font-size: 16px; font-weight: 600; }
+    .logo-icon { width: 24px; height: 24px; color: #6366f1; }
+    .new-conversation { padding: 16px; }
+    .btn-new {
+      width: 100%; padding: 10px 16px;
+      background: linear-gradient(135deg, #6366f1, #8b5cf6);
+      color: white; border: none; border-radius: 8px;
+      cursor: pointer; display: flex; align-items: center; justify-content: center;
+      gap: 8px; font-size: 14px; font-weight: 500; transition: all 0.2s;
+    }
+    .btn-new:hover { transform: translateY(-1px); box-shadow: 0 4px 12px rgba(99,102,241,0.4); }
+    .btn-icon { width: 18px; height: 18px; }
+    
+    .conversation-list { flex: 1; overflow-y: auto; padding: 0 16px; }
+    .list-title { font-size: 12px; color: #888; text-transform: uppercase; letter-spacing: 1px; margin: 16px 0 8px; }
+    .list-items { display: flex; flex-direction: column; gap: 4px; }
+    .conversation-item {
+      display: flex; align-items: center; justify-content: space-between;
+      padding: 10px 12px; border-radius: 8px; cursor: pointer; transition: all 0.2s;
+    }
+    .conversation-item:hover { background: rgba(255,255,255,0.05); }
+    .conversation-item.active { background: rgba(99,102,241,0.2); }
+    .conv-info { flex: 1; min-width: 0; }
+    .conv-title { font-size: 14px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .conv-date { font-size: 11px; color: #666; margin-top: 2px; }
+    .btn-delete {
+      opacity: 0; background: none; border: none; color: #888; cursor: pointer;
+      padding: 4px; border-radius: 4px; display: flex; transition: all 0.2s;
+    }
+    .conversation-item:hover .btn-delete { opacity: 1; }
+    .btn-delete:hover { background: rgba(255,77,79,0.2); color: #ff4d4f; }
+    .btn-delete svg { width: 16px; height: 16px; }
+    
+    .sidebar-footer {
+      padding: 16px; border-top: 1px solid rgba(255,255,255,0.1);
+      display: flex; flex-direction: column; gap: 4px;
+    }
+    .nav-item {
+      display: flex; align-items: center; gap: 12px;
+      padding: 10px 12px; border-radius: 8px; cursor: pointer;
+      transition: all 0.2s; font-size: 14px;
+    }
+    .nav-item:hover { background: rgba(255,255,255,0.05); }
+    .nav-item.active { background: rgba(99,102,241,0.2); color: #a5b4fc; }
+    .nav-icon { width: 20px; height: 20px; display: flex; }
+    .nav-icon svg { width: 100%; height: 100%; }
+    
+    /* Main content */
+    .main-content { flex: 1; display: flex; flex-direction: column; height: 100vh; background: #f5f6fa; }
+    
+    .chat-header {
+      display: flex; align-items: center; justify-content: space-between;
+      padding: 16px 24px; background: white; border-bottom: 1px solid #e5e7eb;
+    }
+    .chat-header h2 { font-size: 18px; font-weight: 600; color: #1f2937; margin: 0; }
+    .chat-actions { display: flex; gap: 8px; }
+    .action-btn {
+      width: 36px; height: 36px; border: none; background: transparent;
+      border-radius: 8px; cursor: pointer; display: flex; align-items: center;
+      justify-content: center; color: #6b7280; transition: all 0.2s;
+    }
+    .action-btn:hover { background: #f3f4f6; color: #374151; }
+    .action-btn svg { width: 20px; height: 20px; }
+    
+    .chat-messages {
+      flex: 1; overflow-y: auto; padding: 24px;
+      display: flex; flex-direction: column; gap: 16px;
+    }
+    
+    /* Message items */
+    .message-item { display: flex; gap: 12px; padding: 16px; animation: fadeIn 0.3s ease; }
+    @keyframes fadeIn { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: translateY(0); } }
+    .message-item.user { flex-direction: row-reverse; }
+    
+    .avatar { flex-shrink: 0; width: 36px; height: 36px; border-radius: 50%; display: flex; align-items: center; justify-content: center; }
+    .avatar-user { background: linear-gradient(135deg, #3b82f6, #1d4ed8); color: white; }
+    .avatar-ai { background: linear-gradient(135deg, #6366f1, #8b5cf6); color: white; }
+    .avatar svg { width: 20px; height: 20px; }
+    
+    .message-content { flex: 1; max-width: 80%; }
+    .message-item.user .message-content { display: flex; flex-direction: column; align-items: flex-end; }
+    
+    .message-header { display: flex; align-items: center; gap: 8px; margin-bottom: 6px; font-size: 12px; color: #888; }
+    .role-label { font-weight: 500; color: #666; }
+    
+    .message-body { padding: 12px 16px; border-radius: 12px; line-height: 1.6; max-width: 100%; }
+    .message-item.user .message-body { background: linear-gradient(135deg, #3b82f6, #1d4ed8); color: white; border-bottom-right-radius: 4px; }
+    .message-item.assistant .message-body { background: white; color: #333; border: 1px solid #e5e7eb; border-bottom-left-radius: 4px; box-shadow: 0 2px 8px rgba(0,0,0,0.04); }
+    
+    .text-content { white-space: pre-wrap; word-break: break-word; }
+    .markdown-content { word-break: break-word; }
+    .markdown-content p { margin: 0 0 8px; }
+    .markdown-content p:last-child { margin-bottom: 0; }
+    .markdown-content code { background: #f3f4f6; padding: 2px 6px; border-radius: 4px; font-size: 0.9em; color: #d6336c; }
+    .markdown-content pre { background: #1e1e2e; color: #cdd6f4; padding: 12px 16px; border-radius: 8px; overflow-x: auto; margin: 8px 0; }
+    .markdown-content pre code { background: transparent; color: inherit; padding: 0; }
+    
+    .sources { margin-top: 10px; padding-top: 10px; border-top: 1px solid #f0f0f0; }
+    .sources-label { font-size: 12px; color: #888; margin-bottom: 6px; }
+    .sources-tags { display: flex; flex-wrap: wrap; gap: 6px; }
+    .source-tag { padding: 4px 10px; background: #f0f0ff; color: #6366f1; border-radius: 12px; font-size: 12px; cursor: pointer; transition: all 0.2s; }
+    .source-tag:hover { background: #e0e0ff; }
+    
+    /* Loading indicator */
+    .loading-indicator { display: flex; align-items: center; gap: 12px; padding: 16px; color: #6b7280; font-size: 14px; }
+    .typing-dots { display: flex; gap: 4px; }
+    .typing-dots span { width: 8px; height: 8px; background: #6366f1; border-radius: 50%; animation: typing 1.4s infinite; }
+    .typing-dots span:nth-child(2) { animation-delay: 0.2s; }
+    .typing-dots span:nth-child(3) { animation-delay: 0.4s; }
+    @keyframes typing { 0%, 60%, 100% { transform: translateY(0); opacity: 0.4; } 30% { transform: translateY(-8px); opacity: 1; } }
+    
+    /* Empty state */
+    .empty-state { display: flex; flex-direction: column; align-items: center; justify-content: center; flex: 1; text-align: center; padding: 40px; }
+    .empty-icon { width: 64px; height: 64px; background: linear-gradient(135deg, #6366f1, #8b5cf6); border-radius: 16px; display: flex; align-items: center; justify-content: center; margin-bottom: 24px; color: white; }
+    .empty-icon svg { width: 32px; height: 32px; }
+    .empty-state h3 { font-size: 20px; color: #1f2937; margin: 0 0 8px; }
+    .empty-state p { color: #6b7280; margin: 0 0 32px; }
+    .suggestions { display: flex; flex-wrap: wrap; gap: 12px; justify-content: center; max-width: 600px; }
+    .suggestion { padding: 12px 20px; background: white; border: 1px solid #e5e7eb; border-radius: 12px; cursor: pointer; transition: all 0.2s; font-size: 14px; color: #374151; }
+    .suggestion:hover { border-color: #6366f1; background: #f9fafb; transform: translateY(-2px); box-shadow: 0 4px 12px rgba(99,102,241,0.15); }
+    
+    /* Chat input */
+    .chat-input { padding: 16px 24px; background: white; border-top: 1px solid #e5e7eb; }
+    .input-container { display: flex; align-items: flex-end; gap: 12px; background: #f9fafb; border: 1px solid #e5e7eb; border-radius: 12px; padding: 12px 16px; transition: all 0.2s; }
+    .input-container:focus-within { border-color: #6366f1; box-shadow: 0 0 0 3px rgba(99,102,241,0.1); }
+    .chat-input textarea { flex: 1; border: none; background: transparent; outline: none; resize: none; font-size: 14px; line-height: 1.5; max-height: 150px; font-family: inherit; }
+    .chat-input textarea::placeholder { color: #9ca3af; }
+    .send-btn { width: 36px; height: 36px; background: linear-gradient(135deg, #6366f1, #8b5cf6); border: none; border-radius: 8px; cursor: pointer; display: flex; align-items: center; justify-content: center; transition: all 0.2s; flex-shrink: 0; }
+    .send-btn:hover:not(:disabled) { transform: scale(1.05); box-shadow: 0 4px 12px rgba(99,102,241,0.4); }
+    .send-btn:disabled { opacity: 0.5; cursor: not-allowed; }
+    .send-icon { width: 20px; height: 20px; color: white; }
+    .input-hint { text-align: center; font-size: 12px; color: #9ca3af; margin-top: 8px; }
+    
+    /* Scrollbar */
+    .conversation-list::-webkit-scrollbar, .chat-messages::-webkit-scrollbar { width: 6px; }
+    .conversation-list::-webkit-scrollbar-track, .chat-messages::-webkit-scrollbar-track { background: transparent; }
+    .conversation-list::-webkit-scrollbar-thumb, .chat-messages::-webkit-scrollbar-thumb { background: rgba(255,255,255,0.1); border-radius: 3px; }
+    .chat-messages::-webkit-scrollbar-thumb { background: #d1d5db; }
+    
+    /* Page views */
+    .page { flex: 1; height: 100vh; display: flex; flex-direction: column; background: #f5f6fa; overflow-y: auto; }
+    .page-header { padding: 20px 24px; background: white; border-bottom: 1px solid #e5e7eb; }
+    .page-header h1 { margin: 0; font-size: 20px; color: #1f2937; }
+    .page-content { flex: 1; padding: 24px; }
+    
+    .stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 16px; margin-bottom: 24px; }
+    .stat-card { display: flex; align-items: center; gap: 16px; padding: 20px; background: white; border-radius: 12px; box-shadow: 0 1px 3px rgba(0,0,0,0.05); }
+    .stat-icon { width: 48px; height: 48px; border-radius: 12px; display: flex; align-items: center; justify-content: center; color: white; }
+    .stat-icon.documents { background: linear-gradient(135deg, #6366f1, #8b5cf6); }
+    .stat-icon.size { background: linear-gradient(135deg, #10b981, #059669); }
+    .stat-icon.process { background: linear-gradient(135deg, #f59e0b, #d97706); }
+    .stat-icon svg { width: 24px; height: 24px; }
+    .stat-value { font-size: 24px; font-weight: 700; color: #1f2937; }
+    .stat-label { font-size: 13px; color: #6b7280; }
+    
+    .doc-list { background: white; border-radius: 12px; box-shadow: 0 1px 3px rgba(0,0,0,0.05); overflow: hidden; }
+    .list-header { padding: 16px 20px; border-bottom: 1px solid #e5e7eb; }
+    .search-input { width: 100%; max-width: 300px; padding: 8px 16px; border: 1px solid #e5e7eb; border-radius: 8px; outline: none; font-size: 14px; }
+    .search-input:focus { border-color: #6366f1; box-shadow: 0 0 0 3px rgba(99,102,241,0.1); }
+    .list-items { padding: 8px; }
+    .doc-item { display: flex; align-items: center; gap: 16px; padding: 16px; border-radius: 8px; transition: background 0.2s; }
+    .doc-item:hover { background: #f9fafb; }
+    .doc-icon { width: 40px; height: 40px; border-radius: 8px; display: flex; align-items: center; justify-content: center; color: white; flex-shrink: 0; }
+    .doc-icon.pdf { background: #ef4444; }
+    .doc-icon.doc { background: #3b82f6; }
+    .doc-icon.md { background: #10b981; }
+    .doc-icon svg { width: 20px; height: 20px; }
+    .doc-info { flex: 1; }
+    .doc-name { font-size: 14px; font-weight: 500; color: #1f2937; }
+    .doc-meta { font-size: 12px; color: #6b7280; margin-top: 2px; }
+    .doc-status { padding: 4px 12px; border-radius: 12px; font-size: 12px; font-weight: 500; }
+    .doc-status.done { background: #d1fae5; color: #065f46; }
+    .doc-status.processing { background: #fef3c7; color: #92400e; }
+    
+    .kb-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 20px; }
+    .kb-card { background: white; border-radius: 16px; padding: 20px; box-shadow: 0 1px 3px rgba(0,0,0,0.05); transition: all 0.3s; cursor: pointer; }
+    .kb-card:hover { transform: translateY(-4px); box-shadow: 0 12px 24px rgba(0,0,0,0.1); }
+    .kb-header { display: flex; justify-content: space-between; align-items: flex-start; margin-bottom: 16px; }
+    .kb-icon { width: 48px; height: 48px; border-radius: 12px; display: flex; align-items: center; justify-content: center; color: white; }
+    .kb-icon svg { width: 24px; height: 24px; }
+    .kb-body { margin-bottom: 20px; }
+    .kb-body h3 { margin: 0 0 8px; font-size: 16px; color: #1f2937; }
+    .kb-body p { margin: 0; font-size: 13px; color: #6b7280; line-height: 1.5; }
+    .kb-footer { display: flex; gap: 24px; padding-top: 16px; border-top: 1px solid #f3f4f6; }
+    .kb-stat { display: flex; flex-direction: column; gap: 2px; }
+    .kb-stat .stat-value { font-size: 18px; font-weight: 700; color: #1f2937; }
+    .kb-stat .stat-label { font-size: 12px; color: #6b7280; }
+    .create-card { display: flex; align-items: center; justify-content: center; border: 2px dashed #e5e7eb; background: transparent; }
+    .create-card:hover { border-color: #6366f1; background: rgba(99,102,241,0.05); }
+    .create-content { display: flex; flex-direction: column; align-items: center; gap: 12px; color: #6b7280; }
+    .create-icon { width: 48px; height: 48px; border-radius: 50%; background: #f3f4f6; display: flex; align-items: center; justify-content: center; color: #6366f1; transition: all 0.2s; }
+    .create-card:hover .create-icon { background: #6366f1; color: white; }
+    .create-icon svg { width: 24px; height: 24px; }
+    .create-content span { font-size: 14px; font-weight: 500; }
+    
+    .settings-section { background: white; border-radius: 12px; padding: 24px; margin-bottom: 20px; box-shadow: 0 1px 3px rgba(0,0,0,0.05); }
+    .settings-section h2 { margin: 0 0 20px; font-size: 16px; color: #1f2937; padding-bottom: 12px; border-bottom: 1px solid #f3f4f6; }
+    .setting-item { display: flex; align-items: center; justify-content: space-between; padding: 16px 0; border-bottom: 1px solid #f9fafb; }
+    .setting-item:last-child { border-bottom: none; }
+    .setting-info { flex: 1; }
+    .setting-title { font-size: 14px; font-weight: 500; color: #1f2937; }
+    .setting-desc { font-size: 13px; color: #6b7280; margin-top: 2px; }
+    .setting-select, .setting-input { padding: 8px 16px; border: 1px solid #e5e7eb; border-radius: 8px; font-size: 14px; outline: none; background: white; color: #1f2937; }
+    .setting-select:focus, .setting-input:focus { border-color: #6366f1; box-shadow: 0 0 0 3px rgba(99,102,241,0.1); }
+    .setting-input { width: 100px; text-align: center; }
+    .switch { position: relative; display: inline-block; width: 50px; height: 28px; }
+    .switch input { opacity: 0; width: 0; height: 0; }
+    .slider { position: absolute; cursor: pointer; top: 0; left: 0; right: 0; bottom: 0; background-color: #e5e7eb; transition: 0.3s; border-radius: 28px; }
+    .slider:before { position: absolute; content: ""; height: 22px; width: 22px; left: 3px; bottom: 3px; background-color: white; transition: 0.3s; border-radius: 50%; box-shadow: 0 1px 3px rgba(0,0,0,0.2); }
+    input:checked + .slider { background: linear-gradient(135deg, #6366f1, #8b5cf6); }
+    input:checked + .slider:before { transform: translateX(22px); }
+    .slider-control { display: flex; align-items: center; gap: 16px; }
+    .range-slider { width: 150px; height: 6px; -webkit-appearance: none; appearance: none; background: #e5e7eb; border-radius: 3px; outline: none; }
+    .range-slider::-webkit-slider-thumb { -webkit-appearance: none; appearance: none; width: 18px; height: 18px; background: linear-gradient(135deg, #6366f1, #8b5cf6); border-radius: 50%; cursor: pointer; }
+    .range-value { min-width: 40px; text-align: center; font-size: 14px; font-weight: 600; color: #6366f1; }
+    .settings-actions { display: flex; justify-content: flex-end; gap: 12px; padding-top: 16px; }
+    .btn-secondary { padding: 10px 24px; background: white; border: 1px solid #e5e7eb; border-radius: 8px; color: #374151; cursor: pointer; font-size: 14px; transition: all 0.2s; }
+    .btn-secondary:hover { background: #f9fafb; border-color: #d1d5db; }
+    .btn-primary { padding: 10px 24px; background: linear-gradient(135deg, #6366f1, #8b5cf6); border: none; border-radius: 8px; color: white; cursor: pointer; font-size: 14px; font-weight: 500; transition: all 0.2s; }
+    .btn-primary:hover { transform: translateY(-1px); box-shadow: 0 4px 12px rgba(99,102,241,0.4); }
+  </style>
+</head>
+<body>
+  <div id="app">
+    <div class="app">
+      <!-- Sidebar -->
+      <div class="sidebar">
+        <div class="sidebar-header">
+          <div class="logo">
+            <svg class="logo-icon" viewBox="0 0 24 24">
+              <path fill="currentColor" d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm-2 15l-5-5 1.41-1.41L10 14.17l7.59-7.59L19 8l-9 9z"/>
+            </svg>
+            <span>RAG 问答系统</span>
+          </div>
+        </div>
+
+        <div class="new-conversation">
+          <button class="btn-new" @click="createConversation">
+            <svg class="btn-icon" viewBox="0 0 24 24">
+              <path fill="currentColor" d="M19 13h-6v6h-2v-6H5v-2h6V5h2v6h6v2z"/>
+            </svg>
+            New Conversation
+          </button>
+        </div>
+
+        <div class="conversation-list">
+          <div class="list-title">对话历史</div>
+          <div class="list-items">
+            <div v-for="conv in conversations" :key="conv.id" 
+                 class="conversation-item" 
+                 :class="{ active: conv.id === currentConvId }"
+                 @click="selectConversation(conv.id)">
+              <div class="conv-info">
+                <div class="conv-title">{{ conv.title }}</div>
+                <div class="conv-date">{{ conv.updatedAt }}</div>
+              </div>
+              <button class="btn-delete" @click.stop="deleteConversation(conv.id)">
+                <svg viewBox="0 0 24 24">
+                  <path fill="currentColor" d="M6 19c0 1.1.9 2 2 2h8c1.1 0 2-.9 2-2V7H6v12zM19 4h-3.5l-1-1h-5l-1 1H5v2h14V4z"/>
+                </svg>
+              </button>
+            </div>
+          </div>
+        </div>
+
+        <div class="sidebar-footer">
+          <div v-for="nav in navItems" :key="nav.key" 
+               class="nav-item" 
+               :class="{ active: currentNav === nav.key }"
+               @click="currentNav = nav.key">
+            <div class="nav-icon" v-html="nav.icon"></div>
+            <span>{{ nav.label }}</span>
+          </div>
+        </div>
+      </div>
+
+      <!-- Main Content -->
+      <div v-if="currentNav === 'chat'" class="main-content">
+        <div class="chat-header">
+          <h2>{{ currentConv ? currentConv.title : '新对话' }}</h2>
+          <div class="chat-actions">
+            <button class="action-btn" title="分享">
+              <svg viewBox="0 0 24 24"><path fill="currentColor" d="M18 16.08c-.76 0-1.44.3-1.96.77L8.91 12.7c.05-.23.09-.46.09-.7s-.04-.47-.09-.7l7.05-4.11c.54.5 1.25.81 2.04.81 1.66 0 3-1.34 3-3s-1.34-3-3-3-3 1.34-3 3c0 .24.04.47.09.7L8.04 9.81C7.5 9.31 6.79 9 6 9c-1.66 0-3 1.34-3 3s1.34 3 3 3c.79 0 1.5-.31 2.04-.81l7.12 4.16c-.05.21-.08.43-.08.65 0 1.61 1.31 2.92 2.92 2.92 1.61 0 2.92-1.31 2.92-2.92s-1.31-2.92-2.92-2.92z"/></svg>
+            </button>
+            <button class="action-btn" title="设置">
+              <svg viewBox="0 0 24 24"><path fill="currentColor" d="M19.14 12.94c.04-.3.06-.61.06-.94 0-.32-.02-.64-.07-.94l2.03-1.58a.49.49 0 00.12-.61l-1.92-3.32a.488.488 0 00-.59-.22l-2.39.96c-.5-.38-1.03-.7-1.62-.94l-.36-2.54a.484.484 0 00-.48-.41h-3.84c-.24 0-.43.17-.47.41l-.36 2.54c-.59.24-1.13.57-1.62.94l-2.39-.96c-.22-.08-.47 0-.59.22L2.74 8.87c-.12.21-.08.47.12.61l2.03 1.58c-.05.3-.09.63-.09.94 0 .31.02.64.07.94l-2.03 1.58a.49.49 0 00-.12.61l1.92 3.32c.12.22.37.29.59.22l2.39-.96c.5.38 1.03.7 1.62.94l.36 2.54c.05.24.24.41.48.41h3.84c.24 0 .44-.17.47-.41l.36-2.54c.59-.24 1.13-.56 1.62-.94l2.39.96c.22.08.47 0 .59-.22l1.92-3.32c.12-.22.07-.47-.12-.61l-2.01-1.58zM12 15.6c-1.98 0-3.6-1.62-3.6-3.6s1.62-3.6 3.6-3.6 3.6 1.62 3.6 3.6-1.62 3.6-3.6 3.6z"/></svg>
+            </button>
+          </div>
+        </div>
+
+        <div class="chat-messages" ref="messagesContainer">
+          <div v-if="currentConv.messages.length === 0" class="empty-state">
+            <div class="empty-icon">
+              <svg viewBox="0 0 24 24"><path fill="currentColor" d="M20 2H4c-1.1 0-2 .9-2 2v18l4-4h14c1.1 0 2-.9 2-2V4c0-1.1-.9-2-2-2zm0 14H5.17L4 17.17V4h16v12z"/></svg>
+            </div>
+            <h3>开始新对话</h3>
+            <p>输入您的问题，AI将基于知识库为您解答</p>
+            <div class="suggestions">
+              <div class="suggestion" v-for="(s, i) in suggestions" :key="i" @click="sendMessage(s)">{{ s }}</div>
+            </div>
+          </div>
+          
+          <div v-for="(msg, index) in currentConv.messages" :key="index" 
+               class="message-item" :class="msg.role">
+            <div class="avatar">
+              <div v-if="msg.role === 'user'" class="avatar-user">
+                <svg viewBox="0 0 24 24"><path fill="currentColor" d="M12 12c2.21 0 4-1.79 4-4s-1.79-4-4-4-4 1.79-4 4 1.79 4 4 4zm0 2c-2.67 0-8 1.34-8 4v2h16v-2c0-2.66-5.33-4-8-4z"/></svg>
+              </div>
+              <div v-else class="avatar-ai">
+                <svg viewBox="0 0 24 24"><path fill="currentColor" d="M12 2a10 10 0 100 20 10 10 0 000-20zm-1 17.93A8.004 8.004 0 014.07 13H7v-2H4.07A8.004 8.004 0 0111 4.07V7h2V4.07A8.004 8.004 0 0119.93 11H17v2h2.93A8.004 8.004 0 0113 19.93V17h-2v2.93z"/></svg>
+              </div>
+            </div>
+            <div class="message-content">
+              <div class="message-header">
+                <span class="role-label">{{ msg.role === 'user' ? '您' : 'AI 助手' }}</span>
+              </div>
+              <div class="message-body">
+                <div v-if="msg.role === 'assistant'" class="markdown-content" v-html="renderMarkdown(msg.content)"></div>
+                <div v-else class="text-content">{{ msg.content }}</div>
+              </div>
+              <div v-if="msg.sources && msg.sources.length" class="sources">
+                <div class="sources-label">Sources:</div>
+                <div class="sources-tags">
+                  <span v-for="(source, si) in msg.sources" :key="si" class="source-tag">{{ source }}</span>
+                </div>
+              </div>
+            </div>
+          </div>
+          
+          <div v-if="loading" class="loading-indicator">
+            <div class="typing-dots">
+              <span></span><span></span><span></span>
+            </div>
+            <span>AI正在思考...</span>
+          </div>
+        </div>
+
+        <div class="chat-input">
+          <div class="input-container">
+            <textarea v-model="inputText" placeholder="请输入您的问题..." rows="1"
+                      @keydown.enter.exact.prevent="sendMessage(inputText)"
+                      @input="autoResize"></textarea>
+            <button class="send-btn" :disabled="!inputText.trim() || loading" @click="sendMessage(inputText)">
+              <svg class="send-icon" viewBox="0 0 24 24"><path fill="currentColor" d="M2.01 21L23 12 2.01 3 2 10l15 2-15 2z"/></svg>
+            </button>
+          </div>
+          <div class="input-hint">按 Enter 发送，Shift + Enter 换行</div>
+        </div>
+      </div>
+
+      <!-- Documents Page -->
+      <div v-else-if="currentNav === 'documents'" class="page">
+        <div class="page-header"><h1>文档管理</h1></div>
+        <div class="page-content">
+          <div class="stats">
+            <div class="stat-card">
+              <div class="stat-icon documents"><svg viewBox="0 0 24 24"><path fill="currentColor" d="M14 2H6c-1.1 0-1.99.9-1.99 2L4 20c0 1.1.89 2 1.99 2H18c1.1 0 2-.9 2-2V8l-6-6zm2 16H8v-2h8v2zm0-4H8v-2h8v2zm-3-5V3.5L18.5 9H13z"/></svg></div>
+              <div><div class="stat-value">128</div><div class="stat-label">文档总数</div></div>
+            </div>
+            <div class="stat-card">
+              <div class="stat-icon size"><svg viewBox="0 0 24 24"><path fill="currentColor" d="M3 13h2v-2H3v2zm0 4h2v-2H3v2zm0-8h2V7H3v2zm4 4h14v-2H7v2zm0 4h14v-2H7v2zM7 7v2h14V7H7z"/></svg></div>
+              <div><div class="stat-value">2.3 GB</div><div class="stat-label">已用空间</div></div>
+            </div>
+            <div class="stat-card">
+              <div class="stat-icon process"><svg viewBox="0 0 24 24"><path fill="currentColor" d="M19 3H5c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h14c1.1 0 2-.9 2-2V5c0-1.1-.9-2-2-2zm0 16H5V5h14v14zm-7-2h2v-4h4v-2h-4V7h-2v4H8v2h4v4z"/></svg></div>
+              <div><div class="stat-value">12</div><div class="stat-label">处理中</div></div>
+            </div>
+          </div>
+          <div class="doc-list">
+            <div class="list-header"><input type="text" placeholder="搜索文档..." class="search-input"></div>
+            <div class="list-items">
+              <div v-for="doc in documents" :key="doc.id" class="doc-item">
+                <div class="doc-icon" :class="doc.type">
+                  <svg viewBox="0 0 24 24"><path fill="currentColor" d="M14 2H6c-1.1 0-1.99.9-1.99 2L4 20c0 1.1.89 2 1.99 2H18c1.1 0 2-.9 2-2V8l-6-6zm2 16H8v-2h8v2zm0-4H8v-2h8v2zm-3-5V3.5L18.5 9H13z"/></svg>
+                </div>
+                <div class="doc-info"><div class="doc-name">{{ doc.name }}</div><div class="doc-meta">{{ doc.size }} · {{ doc.updated }}</div></div>
+                <div class="doc-status" :class="doc.status === '已处理' ? 'done' : 'processing'">{{ doc.status }}</div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Knowledge Base Page -->
+      <div v-else-if="currentNav === 'knowledge'" class="page">
+        <div class="page-header"><h1>知识库</h1></div>
+        <div class="page-content">
+          <div class="kb-grid">
+            <div v-for="kb in knowledgeBases" :key="kb.id" class="kb-card">
+              <div class="kb-header">
+                <div class="kb-icon" :style="{background: kb.color}">
+                  <svg viewBox="0 0 24 24"><path fill="currentColor" d="M18 2H6c-1.1 0-2 .9-2 2v16c0 1.1.9 2 2 2h12c1.1 0 2-.9 2-2V4c0-1.1-.9-2-2-2zM9 4h2v5l1.75-1.05L14 9.5V4h2v7.5l-3.5 2.1L9 11.5V4z"/></svg>
+                </div>
+              </div>
+              <div class="kb-body"><h3>{{ kb.name }}</h3><p>{{ kb.description }}</p></div>
+              <div class="kb-footer">
+                <div class="kb-stat"><div class="stat-value">{{ kb.docCount }}</div><div class="stat-label">文档</div></div>
+                <div class="kb-stat"><div class="stat-value">{{ kb.questionCount }}</div><div class="stat-label">问题</div></div>
+              </div>
+            </div>
+            <div class="kb-card create-card">
+              <div class="create-content">
+                <div class="create-icon"><svg viewBox="0 0 24 24"><path fill="currentColor" d="M19 13h-6v6h-2v-6H5v-2h6V5h2v6h6v2z"/></svg></div>
+                <span>创建知识库</span>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Settings Page -->
+      <div v-else-if="currentNav === 'settings'" class="page">
+        <div class="page-header"><h1>设置</h1></div>
+        <div class="page-content">
+          <div class="settings-section">
+            <h2>通用设置</h2>
+            <div class="setting-item">
+              <div class="setting-info"><div class="setting-title">语言</div><div class="setting-desc">设置界面显示语言</div></div>
+              <select class="setting-select"><option>简体中文</option><option>English</option></select>
+            </div>
+            <div class="setting-item">
+              <div class="setting-info"><div class="setting-title">深色模式</div><div class="setting-desc">开启深色模式以保护视力</div></div>
+              <label class="switch"><input type="checkbox" v-model="darkMode"><span class="slider"></span></label>
+            </div>
+          </div>
+          <div class="settings-section">
+            <h2>AI 设置</h2>
+            <div class="setting-item">
+              <div class="setting-info"><div class="setting-title">模型选择</div><div class="setting-desc">选择用于对话的AI模型</div></div>
+              <select class="setting-select"><option>GPT-4 Turbo</option><option>GPT-3.5 Turbo</option></select>
+            </div>
+            <div class="setting-item">
+              <div class="setting-info"><div class="setting-title">温度</div><div class="setting-desc">控制输出的随机性</div></div>
+              <div class="slider-control"><input type="range" min="0" max="2" step="0.1" v-model.number="temperature" class="range-slider"><span class="range-value">{{ temperature.toFixed(1) }}</span></div>
+            </div>
+          </div>
+          <div class="settings-actions">
+            <button class="btn-secondary">重置</button>
+            <button class="btn-primary">保存设置</button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    const { createApp, ref, computed, nextTick, onMounted, watch } = Vue;
+    
+    const md = window.markdownit({
+      html: true,
+      linkify: true,
+      typographer: true
+    });
+
+    const app = createApp({
+      setup() {
+        const conversations = ref([
+          { id: 1, title: '北京的明珠楼?', updatedAt: '2024-01-15', messages: [] },
+          { id: 2, title: '介绍一下Python', updatedAt: '2024-01-14', messages: [] },
+          { id: 3, title: 'AI的本质', updatedAt: '2024-01-13', messages: [] },
+          { id: 4, title: 'API是什么', updatedAt: '2024-01-12', messages: [] }
+        ]);
+        
+        const currentConvId = ref(1);
+        const currentNav = ref('chat');
+        const loading = ref(false);
+        const inputText = ref('');
+        const messagesContainer = ref(null);
+        
+        const darkMode = ref(false);
+        const temperature = ref(0.7);
+        
+        const suggestions = ['介绍一下公司的产品', '如何申请年假?', '公司的报销政策是什么?', '团队协作流程是怎样的?'];
+        
+        const documents = [
+          { id: 1, name: '产品手册_v1.pdf', type: 'pdf', size: '2.4 MB', updated: '2024-01-15', status: '已处理' },
+          { id: 2, name: '公司规章制度.docx', type: 'doc', size: '1.2 MB', updated: '2024-01-14', status: '已处理' },
+          { id: 3, name: '技术架构文档.md', type: 'md', size: '856 KB', updated: '2024-01-13', status: '处理中' },
+          { id: 4, name: 'API接口文档.md', type: 'md', size: '1.1 MB', updated: '2024-01-10', status: '已处理' }
+        ];
+        
+        const knowledgeBases = [
+          { id: 1, name: '企业规章制度', description: '包含公司各项规章制度、员工手册、考勤制度等', docCount: 45, questionCount: 1280, color: 'linear-gradient(135deg, #6366f1, #8b5cf6)' },
+          { id: 2, name: '产品技术文档', description: '产品技术架构、API文档、开发规范等', docCount: 82, questionCount: 2560, color: 'linear-gradient(135deg, #10b981, #059669)' },
+          { id: 3, name: '客户服务手册', description: '客户常见问题、服务流程、解决方案库', docCount: 56, questionCount: 3200, color: 'linear-gradient(135deg, #f59e0b, #d97706)' },
+          { id: 4, name: '培训资料', description: '新员工培训、技能提升、岗位学习资料', docCount: 38, questionCount: 960, color: 'linear-gradient(135deg, #ec4899, #db2777)' }
+        ];
+        
+        const navItems = [
+          { key: 'chat', label: '对话', icon: '<svg viewBox="0 0 24 24"><path fill="currentColor" d="M20 2H4c-1.1 0-2 .9-2 2v18l4-4h14c1.1 0 2-.9 2-2V4c0-1.1-.9-2-2-2z"/></svg>' },
+          { key: 'documents', label: '文档管理', icon: '<svg viewBox="0 0 24 24"><path fill="currentColor" d="M14 2H6c-1.1 0-1.99.9-1.99 2L4 20c0 1.1.89 2 1.99 2H18c1.1 0 2-.9 2-2V8l-6-6zm2 16H8v-2h8v2zm0-4H8v-2h8v2zm-3-5V3.5L18.5 9H13z"/></svg>' },
+          { key: 'knowledge', label: '知识库', icon: '<svg viewBox="0 0 24 24"><path fill="currentColor" d="M18 2H6c-1.1 0-2 .9-2 2v16c0 1.1.9 2 2 2h12c1.1 0 2-.9 2-2V4c0-1.1-.9-2-2-2zM9 4h2v5l1.75-1.05L14 9.5V4h2v7.5l-3.5 2.1L9 11.5V4z"/></svg>' },
+          { key: 'settings', label: '设置', icon: '<svg viewBox="0 0 24 24"><path fill="currentColor" d="M19.14 12.94c.04-.3.06-.61.06-.94 0-.32-.02-.64-.07-.94l2.03-1.58a.49.49 0 00.12-.61l-1.92-3.32a.488.488 0 00-.59-.22l-2.39.96c-.5-.38-1.03-.7-1.62-.94l-.36-2.54a.484.484 0 00-.48-.41h-3.84c-.24 0-.43.17-.47.41l-.36 2.54c-.59.24-1.13.57-1.62.94l-2.39-.96c-.22-.08-.47 0-.59.22L2.74 8.87c-.12.21-.08.47.12.61l2.03 1.58c-.05.3-.09.63-.09.94 0 .31.02.64.07.94l-2.03 1.58a.49.49 0 00-.12.61l1.92 3.32c.12.22.37.29.59.22l2.39-.96c.5.38 1.03.7 1.62.94l.36 2.54c.05.24.24.41.48.41h3.84c.24 0 .44-.17.47-.41l.36-2.54c.59-.24 1.13-.56 1.62-.94l2.39.96c.22.08.47 0 .59-.22l1.92-3.32c.12-.22.07-.47-.12-.61l-2.01-1.58zM12 15.6c-1.98 0-3.6-1.62-3.6-3.6s1.62-3.6 3.6-3.6 3.6 1.62 3.6 3.6-1.62 3.6-3.6 3.6z"/></svg>' }
+        ];
+        
+        const currentConv = computed(() => conversations.value.find(c => c.id === currentConvId.value) || conversations.value[0]);
+        
+        function createConversation() {
+          const newId = Date.now();
+          conversations.value.unshift({ id: newId, title: '新对话', updatedAt: new Date().toISOString().split('T')[0], messages: [] });
+          currentConvId.value = newId;
+        }
+        
+        function selectConversation(id) {
+          currentConvId.value = id;
+        }
+        
+        function deleteConversation(id) {
+          const index = conversations.value.findIndex(c => c.id === id);
+          if (index > -1) {
+            conversations.value.splice(index, 1);
+            if (currentConvId.value === id) {
+              currentConvId.value = conversations.value[0]?.id || null;
+            }
+          }
+        }
+        
+        function renderMarkdown(content) {
+          return md.render(content);
+        }
+        
+        function autoResize(e) {
+          e.target.style.height = 'auto';
+          e.target.style.height = e.target.scrollHeight + 'px';
+        }
+        
+        async function scrollToBottom() {
+          await nextTick();
+          if (messagesContainer.value) {
+            messagesContainer.value.scrollTop = messagesContainer.value.scrollHeight;
+          }
+        }
+        
+        async function sendMessage(text) {
+          if (!text.trim() || loading.value) return;
+          
+          if (currentConv.value.messages.length === 0) {
+            currentConv.value.title = text.slice(0, 20);
+          }
+          
+          currentConv.value.messages.push({ role: 'user', content: text, timestamp: Date.now() });
+          inputText.value = '';
+          loading.value = true;
+          
+          scrollToBottom();
+          
+          await new Promise(r => setTimeout(r, 1500));
+          
+          const responses = [
+            { content: `根据您的问题，我为您找到了以下相关信息：\n\n这是一个关于"${text}"的详细回答。我们的系统通过检索知识库中的相关文档，为您生成了最准确的答案。\n\n如果您还有其他问题，请随时提问。`, sources: ['文档001.md', '文档003.md', '文档005.md'] },
+            { content: `关于"${text}"，我可以告诉您：\n\n这是基于公司知识库的回答内容。我们的AI系统会综合多个来源的信息，确保回答的准确性和完整性。\n\n您可以查看上方的来源标签，了解信息的出处。`, sources: ['产品手册_v2.pdf', 'FAQ文档.docx'] }
+          ];
+          
+          const response = responses[Math.floor(Math.random() * responses.length)];
+          currentConv.value.messages.push({ role: 'assistant', content: response.content, timestamp: Date.now(), sources: response.sources });
+          loading.value = false;
+          scrollToBottom();
+        }
+        
+        return {
+          conversations, currentConvId, currentConv, currentNav, loading, inputText,
+          messagesContainer, suggestions, documents, knowledgeBases, navItems,
+          darkMode, temperature,
+          createConversation, selectConversation, deleteConversation,
+          renderMarkdown, autoResize, sendMessage
+        };
+      }
+    });
+    
+    app.mount('#app');
+  </script>
+</body>
+</html>
