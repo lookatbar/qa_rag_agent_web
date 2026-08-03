@@ -1,0 +1,127 @@
+name: Deploy to Tencent Cloud
+
+on:
+  workflow_dispatch:
+    inputs:
+      environment:
+        description: '部署环境'
+        required: true
+        default: 'production'
+        type: choice
+        options:
+          - production
+          - staging
+      skip_tests:
+        description: '跳过代码检查和单元测试'
+        required: false
+        default: false
+        type: boolean
+
+jobs:
+  build-and-deploy:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: 'npm'
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Check project structure
+        run: |
+          echo "📁 检查项目结构..."
+          test -f package.json && echo "✅ package.json 存在"
+          test -f vite.config.js && echo "✅ vite.config.js 存在"
+          test -f index.html && echo "✅ index.html 存在"
+          test -d src && echo "✅ src 目录存在"
+
+      - name: Validate dependencies
+        run: |
+          echo "📦 验证依赖安装..."
+          npm list --depth=0
+          echo "✅ 依赖验证完成"
+
+      - name: Run ESLint check
+        if: ${{ github.event.inputs.skip_tests == false }}
+        run: |
+          echo "🔍 运行代码检查..."
+          npm run lint
+          echo "✅ 代码检查通过"
+
+      - name: Run unit tests
+        if: ${{ github.event.inputs.skip_tests == false }}
+        run: |
+          echo "🧪 运行单元测试..."
+          npm test
+          echo "✅ 单元测试通过"
+
+      - name: Upload test coverage
+        if: ${{ github.event.inputs.skip_tests == false }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: test-coverage-${{ github.run_number }}
+          path: coverage/
+          retention-days: 7
+          if-no-files-found: ignore
+
+      - name: Build project
+        run: npm run build
+
+      - name: Verify build output
+        run: |
+          echo "🔍 验证构建产物..."
+          if [ ! -d "dist" ]; then
+            echo "❌ 构建失败：dist 目录不存在"
+            exit 1
+          fi
+          echo "📊 构建产物信息："
+          ls -lah dist/
+          echo "📄 文件数量：$(find dist -type f | wc -l)"
+          echo "✅ 构建验证通过"
+
+      - name: Upload build artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: build-dist-${{ github.run_number }}
+          path: dist/
+          retention-days: 7
+
+      - name: Deploy to Tencent Cloud Server
+        if: ${{ github.event.inputs.environment == 'production' }}
+        uses: easingthemes/ssh-deploy@main
+        env:
+          SSH_PRIVATE_KEY: ${{ secrets.SSH_PRIVATE_KEY }}
+          ARGUMENTS: '-rlgoDzvc -i'
+          SOURCE: 'dist/'
+          REMOTE_HOST: ${{ secrets.SERVER_IP }}
+          REMOTE_USER: ${{ secrets.SSH_USERNAME }}
+          TARGET: ${{ secrets.REMOTE_TARGET }}
+          EXCLUDE: '.git/*'
+
+      - name: Restart Nginx
+        if: ${{ github.event.inputs.environment == 'production' }}
+        uses: appleboy/ssh-action@v1.0.3
+        with:
+          host: ${{ secrets.SERVER_IP }}
+          username: ${{ secrets.SSH_USERNAME }}
+          key: ${{ secrets.SSH_PRIVATE_KEY }}
+          script: |
+            sudo nginx -s reload
+            echo "✅ Nginx 重载成功"
+
+      - name: Deployment summary
+        run: |
+          echo "## 📋 部署摘要" >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+          echo "- **环境**: ${{ github.event.inputs.environment }}" >> $GITHUB_STEP_SUMMARY
+          echo "- **分支**: ${{ github.ref_name }}" >> $GITHUB_STEP_SUMMARY
+          echo "- **提交**: ${{ github.sha }}" >> $GITHUB_STEP_SUMMARY
+          echo "- **触发者**: ${{ github.actor }}" >> $GITHUB_STEP_SUMMARY
+          echo "- **构建号**: #${{ github.run_number }}" >> $GITHUB_STEP_SUMMARY
